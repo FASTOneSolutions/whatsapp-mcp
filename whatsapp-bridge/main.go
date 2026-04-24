@@ -859,19 +859,31 @@ func main() {
 	// Connect to WhatsApp
 	if client.Store.ID == nil {
 		// No ID stored, this is a new client, need to pair with phone
-		qrChan, _ := client.GetQRChannel(context.Background())
+		qrCtx, qrCancel := context.WithCancel(context.Background())
+		defer qrCancel()
+
+		qrChan, err := client.GetQRChannel(qrCtx)
+		if err != nil {
+			logger.Errorf("Failed to open QR channel: %v", err)
+			return
+		}
+
 		err = client.Connect()
 		if err != nil {
+			qrCancel()
 			logger.Errorf("Failed to connect: %v", err)
 			return
 		}
 
 		// Print QR code for pairing with phone
+		qrPrinted := false
 		for evt := range qrChan {
 			if evt.Event == "code" {
+				qrPrinted = true
 				fmt.Println("\nScan this QR code with your WhatsApp app:")
 				qrterminal.GenerateHalfBlock(evt.Code, qrterminal.L, os.Stdout)
 			} else if evt.Event == "success" {
+				qrCancel()
 				connected <- true
 				break
 			}
@@ -882,8 +894,13 @@ func main() {
 		case <-connected:
 			fmt.Println("\nSuccessfully connected and authenticated!")
 		case <-time.After(3 * time.Minute):
+			qrCancel()
 			logger.Errorf("Timeout waiting for QR code scan")
 			return
+		}
+
+		if !qrPrinted {
+			logger.Warnf("QR pairing completed without printing a QR code; device may already be linked")
 		}
 	} else {
 		// Already logged in, just connect
