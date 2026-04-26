@@ -7,8 +7,11 @@ import requests
 import json
 import audio
 
-MESSAGES_DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge', 'store', 'messages.db')
-WHATSAPP_API_BASE_URL = "http://localhost:8080/api"
+MESSAGES_DB_PATH = os.environ.get(
+    'MESSAGES_DB_PATH',
+    os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', 'whatsapp-bridge', 'store', 'messages.db')
+)
+WHATSAPP_API_BASE_URL = os.environ.get('WHATSAPP_API_BASE_URL', "http://localhost:8080/api")
 
 @dataclass
 class Message:
@@ -116,10 +119,22 @@ def format_messages_list(messages: List[Message], show_chat_info: bool = True) -
     if not messages:
         output += "No messages to display."
         return output
-    
+
     for message in messages:
         output += format_message(message, show_chat_info)
     return output
+
+def message_to_dict(msg: Message) -> dict:
+    return {
+        "id": msg.id,
+        "timestamp": msg.timestamp.isoformat(),
+        "sender": msg.sender,
+        "chat_jid": msg.chat_jid,
+        "chat_name": msg.chat_name,
+        "content": msg.content,
+        "is_from_me": bool(msg.is_from_me),
+        "media_type": msg.media_type,
+    }
 
 def list_messages(
     after: Optional[str] = None,
@@ -210,10 +225,9 @@ def list_messages(
                 messages_with_context.append(context.message)
                 messages_with_context.extend(context.after)
             
-            return format_messages_list(messages_with_context, show_chat_info=True)
-            
-        # Format and display messages without context
-        return format_messages_list(result, show_chat_info=True)    
+            return [message_to_dict(m) for m in messages_with_context]
+
+        return [message_to_dict(m) for m in result]
         
     except sqlite3.Error as e:
         print(f"Database error: {e}")
